@@ -1,6 +1,6 @@
-# Jira Slack Worklog Bot
+# Jira Worklog Bot — Multi-user OAuth Edition
 
-Log work to Jira tickets directly from Slack using a slash command.
+Log work to Jira tickets from Slack. Each colleague connects their own Jira account via OAuth — no API tokens to share.
 
 ```
 /log PROJ-123 2h fixing the login bug
@@ -8,86 +8,94 @@ Log work to Jira tickets directly from Slack using a slash command.
 
 ---
 
-## Setup Guide
+## How it works
 
-### Step 1 — Get a Jira API Token
-
-1. Go to https://id.atlassian.com/manage-profile/security/api-tokens
-2. Click **Create API token**
-3. Give it a name (e.g. "Slack Worklog Bot") and copy the token
+1. First time a colleague types `/log`, the bot sends them a private "Connect Jira" button
+2. They click → Atlassian login page → they authorise the app
+3. Bot stores their token against their Slack user ID
+4. All future `/log` commands log under their own Jira account
+5. Tokens auto-refresh silently — they never need to reconnect unless they revoke access
 
 ---
+
+## Setup
+
+### Step 1 — Create an Atlassian OAuth App
+
+1. Go to https://developer.atlassian.com/console/myapps/
+2. Click **Create** → **OAuth 2.0 integration**
+3. Name it "Slack Worklog Bot"
+4. Under **Authorization**, add callback URL:
+   `https://YOUR_SERVER_URL/auth/callback`
+5. Under **Permissions**, add these Jira scopes:
+   - `read:jira-user`
+   - `write:jira-work`
+   - `read:jira-work`
+   - `offline_access` (for token refresh)
+6. Copy **Client ID** and **Client Secret**
 
 ### Step 2 — Deploy the server
 
-#### Option A: Railway (recommended, free tier)
-1. Push this folder to a GitHub repo
-2. Go to https://railway.app → New Project → Deploy from GitHub
-3. Add environment variables (see Step 4)
-4. Railway gives you a public URL like `https://yourapp.up.railway.app`
+#### Railway (recommended)
+1. Push this folder to GitHub
+2. https://railway.app → New Project → Deploy from GitHub
+3. Add environment variables (Step 4)
+4. Note your public URL: `https://yourapp.up.railway.app`
 
-#### Option B: Render (also free)
+#### Render
 1. Push to GitHub
-2. Go to https://render.com → New Web Service → Connect repo
-3. Build command: `npm install`
-4. Start command: `node index.js`
-5. Add environment variables (see Step 4)
+2. https://render.com → New Web Service
+3. Build: `npm install` · Start: `node index.js`
+4. Add environment variables (Step 4)
 
-#### Option C: Run locally with ngrok (for testing)
+#### Local testing with ngrok
 ```bash
 npm install
-cp .env.example .env   # fill in your values
-node index.js          # starts on port 3000
-
-# In another terminal:
-ngrok http 3000        # gives you a public URL
+cp .env.example .env   # fill in values
+node index.js
+ngrok http 3000
 ```
-
----
 
 ### Step 3 — Create the Slack App
 
-1. Go to https://api.slack.com/apps → **Create New App** → From scratch
-2. Name it "Worklog Bot", pick your workspace
-3. Go to **Slash Commands** → **Create New Command**
+1. https://api.slack.com/apps → **Create New App**
+2. **Slash Commands** → **Create New Command**:
    - Command: `/log`
    - Request URL: `https://YOUR_SERVER_URL/slack/worklog`
-   - Short description: `Log work to a Jira ticket`
    - Usage hint: `PROJ-123 2h description`
-4. Go to **OAuth & Permissions** → **Install to Workspace**
-5. Go to **Basic Information** → copy **Signing Secret**
+3. **OAuth & Permissions** → Install to workspace
+4. **Basic Information** → copy **Signing Secret**
 
----
-
-### Step 4 — Set Environment Variables
+### Step 4 — Environment Variables
 
 | Variable | Where to get it |
 |---|---|
-| `SLACK_SIGNING_SECRET` | Slack App → Basic Information → Signing Secret |
-| `JIRA_BASE_URL` | Your Jira URL, e.g. `https://yourcompany.atlassian.net` |
-| `JIRA_EMAIL` | Your Atlassian account email |
-| `JIRA_API_TOKEN` | From Step 1 |
+| `SLACK_SIGNING_SECRET` | Slack App → Basic Information |
+| `ATLASSIAN_CLIENT_ID` | Atlassian developer console |
+| `ATLASSIAN_CLIENT_SECRET` | Atlassian developer console |
+| `APP_URL` | Your deployed server URL (no trailing slash) |
 
 ---
 
 ## Usage
 
 ```
-/log PROJ-123 2h                     → logs 2 hours, no comment
-/log PROJ-123 30m fixed the bug      → logs 30 minutes with a note
-/log PROJ-123 1h30m team standup     → logs 1h 30m
-/log PROJ-123 1.5h code review       → logs 1.5 hours
+/log PROJ-123 2h                     → 2 hours, no comment
+/log PROJ-123 30m fixed the login    → 30 minutes with note
+/log PROJ-123 1h30m team standup
+/log PROJ-123 1.5h code review
 ```
 
-Time formats supported: `2h` · `30m` · `1h30m` · `1.5h`
+Time formats: `2h` · `30m` · `1h30m` · `1.5h`
 
 ---
 
-## File Structure
+## Production notes
 
-```
-index.js          ← main server (Express + Jira API calls)
-.env.example      ← copy to .env and fill in values
-Procfile          ← for Railway/Render deployment
-package.json      ← dependencies
-```
+**Persistent storage**: The user store is in-memory — it resets on server restart. For production, swap `userStore` (Map) for a database:
+- Railway: add a Postgres plugin, store tokens in a `users` table
+- Render: add a Redis instance via Upstash
+
+**Multi-site Jira**: If colleagues use different Jira Cloud sites, the bot auto-picks the first accessible site after OAuth. To let users pick their site, add a second step to the OAuth flow that lists `accessible-resources` and prompts selection.
+
+**Security**: Tokens are stored server-side. Users never see or handle API tokens.
