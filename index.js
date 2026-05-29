@@ -380,4 +380,10 @@ app.get("/", (req, res) => {
   res.send(`Jira Worklog Bot running ✅ — ${userStore.size} user(s) connected`);
 });
 
+if (process.env.APP_URL) {
+  setInterval(() => {
+    axios.get(process.env.APP_URL).catch(() => {});
+  }, 10 * 60 * 1000);
+}
+
 app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
